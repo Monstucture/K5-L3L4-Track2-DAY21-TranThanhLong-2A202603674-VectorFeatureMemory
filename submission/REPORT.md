@@ -33,26 +33,48 @@ Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: mặc dù 1 cont
 
 ## Phần B: index và đánh đổi
 
-**B1.** Bảng cấu hình (ít nhất 3, tính cả `pg-hnsw`, có ít nhất 1 Postgres không phải HNSW float32 và 1 Qdrant có nén). Kèm `results/pareto.png`.
+**B1.** Bảng cấu hình (`results/sweep.csv`, `conc=8`, kèm `results/pareto.png`):
 
 | engine | `--opt` | build (s) | dung lượng (MB) | RAM (MB) | `--set` rẻ nhất đạt recall ≥ 0,90 | recall | QPS |
 |---|---|---:|---:|---:|---|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `pg-hnsw` | mặc định (`m=16, ef_construction=64`) | 45,3 | 371,1 | 839,4 | `ef_search=20` (dòng 4) | 0,9043 | 1 369,8 |
+| `pg-halfvec` | mặc định (`halfvec`, `m=16, ef_construction=64`) | 68,6 | 185,6 | 891,8 | `ef_search=20` (dòng 24) | 0,9044 | 1 511,0 |
+| `pg-vchordrq` | mặc định (IVF + RaBitQ) | 12,1 | 394,4 | 878,7 | `probes=10` (dòng 14) | 0,9078 | 838,6 |
+| `qd-int8` | mặc định (HNSW + scalar int8) | 9,1 | 755,0 | 848,9 | `ef=64` (dòng 20)* | 0,9523 | 1 532,0 |
+| `qd-binary` | mặc định (HNSW + binary) | 9,1 | 635,0 | 692,1 | không đạt (tối đa `ef=256`, dòng 33) | 0,6530 | 1 409,0 |
 
-VectorChord so với HNSW (thời gian build và cái giá phải trả): _(điền)_. `halfvec` giảm dung lượng bao nhiêu, và vì sao QPS có thể tăng: _(điền)_
+VectorChord so với HNSW (thời gian build và cái giá phải trả): `pg-vchordrq` build mất `12,1 s` (`results/sweep.csv`, dòng 11–17) so với `pg-hnsw` mất `45,3 s` (dòng 2–10), tức **nhanh hơn ~3,74×**. Đổi lại, tại điểm rẻ nhất đạt `recall ≥ 0,90`, `pg-vchordrq` (`probes=10`, dòng 14, `recall=0,9078`) chỉ đạt **`838,6 QPS`** và `p99 = 34,42 ms` (vượt ngân sách 25 ms), thấp hơn **~38,8%** về QPS so với `pg-hnsw` (`ef_search=20`, dòng 4, `recall=0,9043`, `1 369,8 QPS`, `p99 = 13,51 ms`), đồng thời dung lượng đĩa (`394,4 MB` vs `371,1 MB`) và RAM (`878,7 MB` vs `839,4 MB`) đều cao hơn nhẹ.
 
-**B2.** Ba lần chạy lại cùng một điểm (cấu hình: _(điền)_): QPS _(điền)_, recall _(điền)_. Khác biệt tối thiểu đáng tin giữa hai cấu hình: _(điền)_
+`halfvec` giảm dung lượng bao nhiêu, và vì sao QPS có thể tăng: `pg-halfvec` dùng `185,6 MB` (`results/sweep.csv`, dòng 23–28) so với `371,1 MB` của `pg-hnsw` float32 (dòng 2–10), **giảm đúng ~50,0%** dung lượng index (2 byte/chiều thay vì 4 byte/chiều). Ở cùng `ef_search=20` và cùng mức `recall ≈ 0,904`, `pg-halfvec` đạt **`1 511,0 QPS`** (dòng 24, `p99=12,99 ms`) so với `1 369,8 QPS` của `pg-hnsw` (dòng 4, `p99=13,51 ms`), tăng **+10,3%** (tương tự ở `ef_search=40`: `1 147,1 QPS` dòng 25 so với `962,0–999,1 QPS` dòng 5, 9, 10). QPS tăng vì mỗi vector gọn một nửa giúp chứa được gấp đôi số vector trong CPU cache (L1/L2/L3) và `shared_buffers`, giảm áp lực băng thông bộ nhớ và cache miss khi duyệt đồ thị HNSW (đổi lại thời gian build tăng từ `45,3 s` lên `68,6 s`).
 
-**B3.** Bảng PaySim (`results/fraud.csv`):
+**B2.** Ba lần chạy lại cùng một điểm (cấu hình: `pg-hnsw`, `ef_search=40`, `conc=8`, warm-cache tại `results/sweep.csv`, dòng 5, 9, 10): QPS **`999,1` / `962,0` / `965,5`** (trung bình `975,5 QPS`, chênh lệch cực đại `37,1 QPS` tức **~3,8%** hay ±1,9%; `p99` rất ổn định `17,99–18,15 ms`), recall **`0,9525` / `0,9525` / `0,9525`** (dao động `0` vì cùng một đồ thị đã build và cùng tập truy vấn) Khác biệt tối thiểu đáng tin giữa hai cấu hình: với nhiễu đo lặp lại warm-cache ~4%, chỉ nên coi chênh lệch QPS giữa hai cấu hình là **đáng tin khi ≥ 10–15%** (tối thiểu 2–3× biên độ dao động).
+
+**B3.** Bảng PaySim (`results/fraud.csv`, dòng 2–16):
 
 | index | tham số | recall@k | fill | catch@1% | AUC | p99 (ms) |
 |---|---|---:|---:|---:|---:|---:|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `none` (dòng 2) | `exact` | 1,0000 | 1,0000 | 0,8915 | 0,9796 | 15,211 |
+| `hnsw` (`m=16, ef_c=64`, dòng 3) | `hnsw.ef_search=5` | 0,4899 | 0,5006 | 0,8915 | 0,9675 | 4,933 |
+| `hnsw` (`m=16, ef_c=64`, dòng 4) | `hnsw.ef_search=10` | 0,9763 | 1,0000 | 0,8849 | 0,9784 | 4,908 |
+| `hnsw` (`m=16, ef_c=64`, dòng 5) | `hnsw.ef_search=20` | 0,9810 | 1,0000 | 0,8853 | 0,9786 | 5,484 |
+| `hnsw` (`m=16, ef_c=64`, dòng 6) | `hnsw.ef_search=40` | 0,9843 | 1,0000 | 0,8856 | 0,9787 | 5,044 |
+| `hnsw` (`m=16, ef_c=64`, dòng 7) | `hnsw.ef_search=100` | 0,9875 | 1,0000 | 0,8891 | 0,9794 | 5,430 |
+| `hnsw` (`m=4, ef_c=16`, dòng 8) | `hnsw.ef_search=5` | 0,4647 | 0,5006 | 0,8886 | 0,9661 | 7,789 |
+| `hnsw` (`m=4, ef_c=16`, dòng 9) | `hnsw.ef_search=10` | 0,8812 | 1,0000 | 0,8805 | 0,9767 | 4,382 |
+| `hnsw` (`m=4, ef_c=16`, dòng 10) | `hnsw.ef_search=20` | 0,8928 | 1,0000 | 0,8798 | 0,9765 | 4,250 |
+| `hnsw` (`m=4, ef_c=16`, dòng 11) | `hnsw.ef_search=40` | 0,9040 | 1,0000 | 0,8822 | 0,9768 | 8,445 |
+| `ivfflat` (`lists=265`, dòng 12) | `ivfflat.probes=1` | 0,8784 | 0,9993 | 0,8939 | 0,9781 | 4,024 |
+| `ivfflat` (`lists=265`, dòng 13) | `ivfflat.probes=2` | 0,9795 | 0,9999 | 0,8924 | 0,9790 | 8,191 |
+| `ivfflat` (`lists=265`, dòng 14) | `ivfflat.probes=4` | 0,9986 | 1,0000 | 0,8915 | 0,9796 | 5,053 |
+| `ivfflat` (`lists=265`, dòng 15) | `ivfflat.probes=8` | 1,0000 | 1,0000 | 0,8915 | 0,9796 | 8,508 |
+| `ivfflat` (`lists=265`, dòng 16) | `ivfflat.probes=32` | 1,0000 | 1,0000 | 0,8915 | 0,9796 | 20,124 |
 
-- **B3a.** Cấu hình có `fill` < 1, vì sao, có exception không, metric production nào phát hiện: _(điền)_
-- **B3b.** Mức giảm recall so với mức giảm catch@1% ở (i) `ef_search` nhỏ nhất và (ii) m=4, và cơ chế: _(điền)_
-- **B3c.** Exact so với ANN, và lập luận ở quy mô 100 triệu giao dịch: _(điền)_
-- **B3d.** Độ trôi theo tuần và liên hệ với luật độ tươi: _(điền)_
+- **B3a.** Cấu hình có `fill < 1`: rõ nhất là `hnsw.ef_search=5` trên cả `m=16` (`fill = 0,5006`, dòng 3) và `m=4` (`fill = 0,5006`, dòng 8) vì danh sách ứng viên tìm kiếm `ef_search = 5` nhỏ hơn `k = 10`, nên index chỉ trả về tối đa 5 dòng thay vì 10; 
+- Ngoài ra `ivfflat.probes=1` (`fill = 0,9993`, dòng 12) và `probes=2` (`fill = 0,9999`, dòng 13) cũng thiếu nhẹ khi các danh sách đảo được quét chứa ít hơn `k` phần tử. Lỗi này **không phát sinh exception** (Postgres trả về ít dòng hơn `LIMIT k` một cách âm thầm). Trong production cần phát hiện bằng metric theo dõi tỷ lệ lấp đầy **`fill_rate = returned_rows / k`** (hoặc tỷ lệ truy vấn bị thiếu dòng `underfill_rate = count(returned_rows < k) / total_queries`), cảnh báo ngay khi `fill_rate < 0,99`.
+- **B3b.** So với `exact` (`recall=1,0`, `catch@1%=0,8915`, dòng 2): ở **(i) `hnsw m=16, ef_search=5`** (dòng 3), `recall` giảm mạnh hơn một nửa (`1,0 → 0,4899`, giảm 0,5101) nhưng **`catch@1%` vẫn giữ nguyên `0,8915`** (chỉ `AUC` giảm `0,9796 → 0,9675`). Ngược lại, ở **(ii) `hnsw m=4`** (`ef_search=10..40`, dòng 9–11), `recall` cao hơn nhiều (`0,8812–0,9040`) nhưng **`catch@1%` lại giảm xuống `0,8798–0,8822`** (mất ~0,93–1,17 điểm %). Cơ chế: với (i), đồ thị `m=16` vẫn kết nối tốt nên 5 hàng xóm trả về chính là **top 5 hàng xóm gần nhất thật sự** — trong PaySim các ca gian lận tụ cụm dày nên chỉ 5 hàng xóm sát nhất đã đủ quyết định ngưỡng top 1% FPR; còn với (ii), bậc đồ thị `m=4` quá thưa khiến tìm kiếm dễ mắc kẹt ở cực trị cục bộ và bỏ sót chính các hàng xóm gần nhất dù trả về đủ 10 dòng, làm nhiễu điểm rủi ro.
+- * **Kết luận cho hội đồng:** nên đặt SLO trên **cả `recall@k` (kèm `fill`) lẫn `catch@1%`** — `catch@1%` đo trực tiếp hiệu quả chống gian lận nhưng có độ trễ nhãn và che giấu lỗi kỹ thuật (`fill=0,5006`), còn `recall@k` và `fill` giám sát được tức thời để chặn sớm suy thoái index.
+- **B3c.** Ở quy mô PaySim (~70 000 dòng), dù `exact` (`p99 = 15,211 ms`, dòng 2) đã nằm dưới ngân sách 25 ms, ANN vẫn giúp giảm `p99` xuống còn `~4,9–5,5 ms` (`hnsw m=16`, dòng 4–7) hoặc `~5,05 ms` (`ivfflat probes=4`, dòng 14, vẫn giữ nguyên `catch@1%=0,8915` và `AUC=0,9796`), tức nhanh hơn ~3× và tiết kiệm mạnh CPU cho tải đồng thời. Ở quy mô **100 triệu giao dịch** (lớn hơn ~1 400×), exact search quét tuyến tính $O(N)$ sẽ có độ trễ hàng chục giây (ngoại suy CPU đơn luồng đã $> 21\text{ s}$, chưa kể I/O đĩa vì không vừa RAM), hoàn toàn phá vỡ SLO 100 ms; chỉ ANN với độ phức tạp dưới tuyến tính ($O(\log N)$ hoặc IVF) kết hợp lượng tử hóa mới khả thi.
+- **B3d.** Trong PaySim, tỷ lệ gian lận và phân bố hành vi gian lận tăng/dịch chuyển mạnh từ tuần đầu sang các tuần sau (concept drift). Nếu bộ nhớ vector chỉ giữ hồ sơ gian lận cũ ("già" đi) mà không nạp kịp các ca gian lận mới xác nhận, giao dịch gian lận theo kịch bản mới sẽ không tìm thấy hàng xóm gian lận tương ứng trong top-k, khiến `catch@1%` tụt dốc dù `recall@k` của index vẫn cao. Điều này liên hệ trực tiếp với luật độ tươi ở Phần D (**`insert_lag_p99_s ≤ 2 s`**): ca gian lận mới xác nhận phải được lập chỉ mục và truy vấn được gần như tức thời để chặn đứng các giao dịch ăn theo trong cùng đợt tấn công.
 
 ## Phần C: lọc theo chi nhánh và RLS
 
