@@ -1,6 +1,6 @@
 # Báo cáo Lab 21: tra giao dịch tương tự trong luồng phê duyệt thẻ
 
-Họ tên: _Trần Thanh Long_ · MSSV: _2A202603674_ · Mã học viên (`--team`): _T121_
+Họ tên: _Trần Thanh Long_ · MSSV: _2A202603674_ · Mã học viên (`--team`): _2A202603674_
 
 Máy đo: CPU _Intel Ultra 9 275HX_, số lõi _24_, RAM _32_, hệ điều hành _Windows_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _compose.yaml_
 
@@ -78,48 +78,91 @@ VectorChord so với HNSW (thời gian build và cái giá phải trả): `pg-vc
 
 ## Phần C: lọc theo chi nhánh và RLS
 
-Bảng Phần C (`results/branch.csv`):
+Bảng Phần C (`results/branch.csv`, dòng 2–22, `k=10`, `ef_search=40`):
 
 | chi nhánh (tỉ lệ) | chế độ | fill | recall | p99 (ms) | `foreign_rows` | `plan` |
 |---|---|---:|---:|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| 1 (~10%, `0,0978`, dòng 2) | `post-filter` | 0,389 | 0,3737 | 10,222 | 0 | `HNSW index scan` |
+| 1 (~10%, `0,0978`, dòng 3) | `iterative-strict` | 1,000 | 0,9330 | 5,827 | 0 | `HNSW index scan` |
+| 1 (~10%, `0,0978`, dòng 4) | `iterative-relaxed` | 1,000 | 0,9380 | 5,310 | 0 | `HNSW index scan` |
+| 1 (~10%, `0,0978`, dòng 5) | `exact-btree` | 1,000 | 1,0000 | 46,382 | 0 | `btree bitmap + sort` |
+| 1 (~10%, `0,0978`, dòng 6) | `rls` | 0,389 | 0,3737 | 4,430 | 0 | `HNSW index scan` |
+| 1 (~10%, `0,0978`, dòng 7) | `rls-iterative` | 1,000 | 0,9330 | 5,580 | 0 | `HNSW index scan` |
+| 1 (~10%, `0,0978`, dòng 8) | `qdrant` | 1,000 | 0,9933 | 3,776 | 0 | `qdrant filtered HNSW (17 605 điểm, ngưỡng ~2 560)` |
+| 18 (~1%, `0,0104`, dòng 9) | `post-filter` | 0,044 | 0,0437 | 1,376 | 0 | `HNSW index scan` |
+| 18 (~1%, `0,0104`, dòng 10) | `iterative-strict` | 1,000 | 0,9267 | 7,264 | 0 | `HNSW index scan` |
+| 18 (~1%, `0,0104`, dòng 11) | `iterative-relaxed` | 1,000 | 0,9597 | 5,680 | 0 | `HNSW index scan` |
+| 18 (~1%, `0,0104`, dòng 12) | `exact-btree` | 1,000 | 1,0000 | 2,410 | 0 | `btree bitmap + sort` |
+| 18 (~1%, `0,0104`, dòng 13) | `rls` | 0,044 | 0,0437 | 2,866 | 0 | `HNSW index scan` |
+| 18 (~1%, `0,0104`, dòng 14) | `rls-iterative` | 1,000 | 0,9267 | 8,155 | 0 | `HNSW index scan` |
+| 18 (~1%, `0,0104`, dòng 15) | `qdrant` | 1,000 | 1,0000 | 2,639 | 0 | `qdrant payload-index scan (exact, 1 864 điểm)` |
+| 95 (~0,2%, `0,002`, dòng 16) | `post-filter` | 1,000 | 1,0000 | 1,241 | 0 | `btree bitmap + sort` |
+| 95 (~0,2%, `0,002`, dòng 17) | `iterative-strict` | 1,000 | 1,0000 | 1,187 | 0 | `btree bitmap + sort` |
+| 95 (~0,2%, `0,002`, dòng 18) | `iterative-relaxed` | 1,000 | 1,0000 | 1,242 | 0 | `btree bitmap + sort` |
+| 95 (~0,2%, `0,002`, dòng 19) | `exact-btree` | 1,000 | 1,0000 | 1,094 | 0 | `btree bitmap + sort` |
+| 95 (~0,2%, `0,002`, dòng 20) | `rls` | 1,000 | 1,0000 | 4,127 | 0 | `btree bitmap + sort` |
+| 95 (~0,2%, `0,002`, dòng 21) | `rls-iterative` | 1,000 | 1,0000 | 3,568 | 0 | `btree bitmap + sort` |
+| 95 (~0,2%, `0,002`, dòng 22) | `qdrant` | 1,000 | 1,0000 | 2,060 | 0 | `qdrant payload-index scan (exact, 358 điểm)` |
 
-- **C1.** Fill kỳ vọng tính tay (`ef_search` × tỉ lệ chi nhánh) so với số đo, và vì sao kiểm thử "0 dòng lạ" chưa đủ: _(điền)_
-- **C2.** Đường planner chọn ở chi nhánh nhỏ nhất, chi phí exact-btree ở chi nhánh 10%, luật chọn đường theo kích thước chi nhánh: _(điền)_
-- **C3.** `iterative-strict` so với `iterative-relaxed`, và vì sao phải sắp xếp lại bên ngoài: _(điền)_
-- **C4.** Kết quả `leak` (`results/leak-*.json`):
+- **C1.** Fill kỳ vọng tính theo $\frac{\text{ef\_search} \times \text{share}}{k}$ (`ef_search=40`, `k=10`) khớp rất sát với số đo của `post-filter` và `rls`:
+  - Chi nhánh 1 (`share = 0,0978`): kỳ vọng `0,391` vs số đo **`0,389`** (`recall = 0,3737`, dòng 2 và 6).
+  - Chi nhánh 18 (`share = 0,0104`): kỳ vọng `0,042` vs số đo **`0,044`** (`recall = 0,0437`, dòng 9 và 13).
+  - Chi nhánh 95 (`share = 0,002`): nếu đi qua HNSW chỉ còn `0,008`, nhưng thực tế đạt `1,0` (dòng 16, 20) vì Postgres tự bỏ HNSW để dùng B-tree.
+  - **Giao dịch viên ở chi nhánh 1% thấy gì:** trung bình chỉ nhận được **~0,44/10 kết quả** (hầu hết màn hình trống trơn dù chi nhánh có 1 864 giao dịch), làm mất tín hiệu phát hiện gian lận.
+  - **Vì sao kiểm thử "0 dòng lạ" chưa đủ:** `post-filter` (dòng 9) và `rls` (dòng 13) đều có `foreign_rows = 0` và không báo lỗi dù hệ thống đang thiếu kết quả nặng (`fill = 0,044`). Kiểm thử phải kiểm tra đồng thời `foreign_rows = 0`, `fill = 1,0` và `recall ≥ 0,90`.
+- **C2.** Ở chi nhánh nhỏ nhất (95, `0,2%`, 358 dòng), Postgres chọn **`btree bitmap + sort`** cho mọi chế độ (dòng 16–21): lấy hết 358 dòng của chi nhánh rồi tính khoảng cách chính xác, nên đạt `fill = 1,0`, `recall = 1,0` với `p99 = 1,094–4,127 ms`. Ngược lại, ở chi nhánh 10% (17 605 dòng), `exact-btree` tốn **`p99 = 46,382 ms`** (dòng 5) — gần gấp đôi ngân sách 25 ms (trong khi chi nhánh 1% chỉ tốn `2,410 ms`, dòng 12). **Luật chọn đường:** chi nhánh nhỏ (**≤ ~2 500–3 000 dòng**) dùng **exact-btree** (`recall = 1,0`, `p99 ~1–3 ms`); chi nhánh lớn hơn dùng **HNSW + iterative scan** (`p99 ≈ 5,3–8,2 ms`, `recall ≈ 0,93–0,96`).
+- **C3.** So với `iterative-strict`, `iterative-relaxed` nhanh hơn và cho recall cao hơn ở cả chi nhánh 10% (`5,310 ms`, `recall = 0,9380` vs `5,827 ms`, `0,9330`, dòng 3–4) lẫn chi nhánh 1% (`5,680 ms`, `recall = 0,9597` vs `7,264 ms`, `0,9267`, dòng 10–11). Lý do là bản `relaxed` nới lỏng thứ tự khi mở rộng tìm kiếm, đổi lại câu SQL phải dùng `MATERIALIZED` CTE để **sắp xếp lại khoảng cách ở bước ngoài**. Nếu quên bước sắp xếp lại này, top-k trả về có thể bị sai thứ tự gần-xa, làm lệch điểm rủi ro.
+- **C4.** Kết quả `leak` (`results/leak-20261207-174402.json`, cả 8 phép thử đều `pass: true`):
 
 | phép thử | số dòng thấy | dòng chi nhánh khác | ý nghĩa |
 |---|---:|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ | _(điền)_ |
+| `analyst + SET LOCAL branch` | 1 864 | 0 | An toàn: chỉ thấy đúng dữ liệu chi nhánh 18. |
+| `analyst, quên đặt branch` | 0 | 0 | An toàn (fail-closed): thiếu ngữ cảnh thì trả về 0 dòng. |
+| `pool: request trước SET (session), request sau quên` | 17 605 | 17 605 | Lộ chéo chi nhánh do connection pool giữ lại biến session cũ. |
+| `view của superuser (security_invoker=false)` | 180 000 | 178 136 | Lộ toàn ngân hàng vì view chạy bằng quyền chủ sở hữu (superuser). |
+| `view security_invoker=true` | 1 864 | 0 | Đã sửa: view chạy bằng quyền người gọi (`analyst`). |
+| `hàm SECURITY DEFINER (top-k)` | 10 | 8 | Lộ chéo trong top-k vì hàm chạy bằng quyền chủ sở hữu. |
+| `hàm SECURITY INVOKER (top-k)` | 2 | 0 | Đã sửa: hàm chạy bằng quyền người gọi. |
+| `role BYPASSRLS (etl_job)` | 180 000 | 178 136 | Dành riêng cho ETL, phải kiểm soát chặt và ghi audit. |
 
-  Cách sửa và kiểm thử CI cho từng đường lách trong bốn đường ở docs/GUIDE.md mục 2.4: _(điền)_
-- **C5.** Cơ chế bắt buộc filter `branch_id` cho Qdrant và cái giá của nó: _(điền)_
+  Cách sửa và kiểm thử CI cho 4 đường lách (`docs/GUIDE.md` mục 2.4):
+  1. **Connection pool giữ biến session:** *Sửa:* luôn dùng `SET LOCAL app.branch_id = ...` trong transaction và reset kết nối (`DISCARD ALL`) khi trả về pool. *CI test:* trên cùng 1 kết nối, chạy transaction 1 có `branch_id=1`, sang transaction 2 không đặt `branch_id` và kiểm tra `count(*) = 0`.
+  2. **View mặc định (`security_invoker=false`):** *Sửa:* tạo view kèm `WITH (security_invoker = true)`. *CI test:* kiểm tra `pg_class` mọi view trên bảng có RLS đều bật `security_invoker=true`, và truy vấn bằng `analyst` (`branch_id=18`) phải có `0` dòng chi nhánh khác.
+  3. **Hàm `SECURITY DEFINER`:** *Sửa:* dùng `SECURITY INVOKER`; nếu bắt buộc dùng `DEFINER` phải lọc theo `app.branch_id`. *CI test:* quét `pg_proc` chặn hàm `prosecdef = true` ngoài danh sách cho phép, và gọi hàm bằng `analyst` kiểm tra `foreign_rows = 0`.
+  4. **Role `BYPASSRLS` / `SUPERUSER`:** *Sửa:* ứng dụng chỉ dùng role `analyst` (`NOBYPASSRLS`, `NOSUPERUSER`), tách riêng role ETL. *CI test:* truy vấn `pg_roles` kiểm tra danh sách role có `rolbypassrls` hoặc `rolsuper` chỉ khớp đúng danh sách ETL đã duyệt.
+- **C5.** Ở chi nhánh 1 (`17 605` điểm > ngưỡng `~2 560`), Qdrant dùng **`filtered HNSW` (xấp xỉ)** (`recall = 0,9933`, `p99 = 3,776 ms`, dòng 8); ở chi nhánh 18 (`1 864` điểm, dòng 15) và 95 (`358` điểm, dòng 22), Qdrant tự chuyển sang **`payload-index scan` (exact)** (`recall = 1,0`, `p99 = 2,060–2,639 ms`) — giống hệt luật chọn đường theo kích thước ở C2.
+  **Cách ép filter cho Qdrant & cái giá:** Vì Qdrant không có RLS, cần đặt một **API Gateway/Proxy** đứng trước Qdrant (chặn kết nối trực tiếp từ app), đọc `branch_id` từ JWT đã ký và tự chèn filter `branch_id` ở server (thiếu claim thì từ chối). *Cái giá:* mất lớp bảo vệ tại DB (lỗi ở proxy có thể làm lộ toàn bộ dữ liệu), thêm 1 bước mạng và công sức vận hành.
 
 ## Phần D: cuộc đua giờ cao điểm
 
-Dòng leaderboard tốt nhất (`results/leaderboard.csv`) và `results/race-*.json` tương ứng: _(điền)_
+Dòng leaderboard tốt nhất (`results/leaderboard.csv`, dòng 2) và `results/race-2A202603674-pg-halfvec-20261207-210418.json`: `pg-halfvec` (`ef_search=40`, `opt=""`) đạt **`2 129,8 QPS`**, `p99_ms = 20,97 ms` (≤ 25 ms), `recall = 0,9558` (≥ 0,90), `ghost_hits = 0`, `errors = 0`, `slo_met = True`.
 
-`insert_lag_p99_s`: _(điền)_ · `erasure_lag_p99_s`: _(điền)_ · `write_ratio`: _(điền)_
+`insert_lag_p99_s`: `0,221 s` · `erasure_lag_p99_s`: `0,182 s` · `write_ratio`: `0,996`
 
 Năm câu giải thích, mỗi câu dẫn số đo Phần A–C:
-1. _(điền)_
-2. _(điền)_
-3. _(điền)_
-4. _(điền)_
-5. _(điền)_
+1. **Gọn hơn để chạy nhanh hơn (Phần B1):** `pg-halfvec` giảm một nửa dung lượng index so với `pg-hnsw` (`185,6 MB` vs `371,1 MB` ở `results/sweep.csv`, dòng 24 vs dòng 4), giúp index nằm gọn trong RAM để đạt QPS cao hơn (`1 147,1` vs `962,0–999,1 QPS` ở `ef_search=40`, dòng 25 vs dòng 5, 9, 10) và tránh được lỗi từng gặp trên `qd-int8` (`errors=8` ở `ef=128`, dòng 21).
+2. **Giữ khoảng an toàn cho recall (Phần B2):** Vì kết quả đo có dao động tự nhiên giữa các lần chạy (~3,8% QPS ở Phần B2), chọn `ef_search=40` (`recall = 0,9558`) thay vì `ef_search=20` (`recall = 0,9044`, dòng 24) để tránh sát mép ngưỡng `0,90` khi chấm trên máy khác.
+3. **Đủ nhanh ở 16 client giờ cao điểm (Phần A1 & A3):** Ở `conc=16` (sau đầu gối `conc=4–8` tại Phần A3), `pg-hnsw` chạm `p99 = 22,92 ms` (`results/ramp.csv`, dòng 6), còn `pg-halfvec` dù chạy kèm ghi/xóa vẫn giữ được `p99 = 20,97 ms` (dưới trần `25 ms` của Phần A1) với `2 129,8 QPS`.
+4. **Cập nhật mới kịp và xóa sạch (Phần B3d):** Để nhận diện kịp các kiểu gian lận mới như đã nêu ở Phần B3d, hệ thống ghi kịp `99,6%` yêu cầu (`insert_lag_p99_s = 0,221 s` < `2 s`) và xóa sạch dữ liệu cũ (`ghost_hits = 0`, `erasure_lag_p99_s = 0,182 s`).
+5. **Dùng luôn bảo mật chi nhánh sẵn có (Phần C2–C4):** Vì chạy ngay trong Postgres, `pg-halfvec` dùng lại được cơ chế **`RLS + iterative_scan`** đã kiểm chứng ở Phần C (`foreign_rows = 0`, `fill = 1,0`, `p99 = 5,58–8,16 ms` ở `results/branch.csv`, dòng 7, 14 và đạt cả 8 bài test trong `results/leak-20261207-174402.json`).
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
-Lựa chọn (pgvector trong Postgres sẵn có / Qdrant tách riêng / kết hợp): _(điền)_
+Lựa chọn: **pgvector (`pg-halfvec`) trong Postgres sẵn có** (`submission/race-config.json`: `engine=pg-halfvec`, `opt=""`, `set="ef_search=40"`).
 
-1. **Số đo** (p99, QPS tại recall ≥ 0,90, catch@1% ở cấu hình chọn, fill ở chi nhánh 1%): _(điền)_
-2. **Cô lập chi nhánh** (cơ chế, đường rò đã kiểm thử, rủi ro còn lại): _(điền)_
-3. **Dữ liệu nhạy cảm và quyền xoá** (dẫn đúng điều, khoản; cơ chế xoá theo `customer_id`; `erasure_lag_p99_s` so với thời hạn; VACUUM và optimizer; khi nào được giữ lại hồ sơ và vector nằm ở đâu): _(điền)_
-4. **Vận hành theo TT 09/2020** (cấp độ hệ thống, loại thông tin và mã hoá khi lưu, sao lưu và khôi phục, log, tài khoản dịch vụ; thêm một hệ thống thì phải làm thêm gì): _(điền)_
-5. **Rollback** (cách quay lại và thời gian): _(điền)_
-6. **Giới hạn của bằng chứng**: _(điền)_
+1. **Số đo chính:** Cấu hình chọn đạt **`p99 = 20,97 ms`** (≤ 25 ms) và **`2 129,8 QPS`** khi đua (`recall = 0,9558`, `ghost_hits = 0`, `results/leaderboard.csv` dòng 2). Tại ngưỡng `recall ≥ 0,90`, đạt **`1 511,0 QPS`** (`ef_search=20`, `results/sweep.csv` dòng 24). Trên PaySim (`hnsw ef_search=40`), **`catch@1% = 0,8856`** (`results/fraud.csv` dòng 10). Tại chi nhánh 1%, `rls-iterative` đạt **`fill = 1,000`** (`p99 = 8,155 ms`, `results/branch.csv` dòng 14).
+2. **Cô lập chi nhánh:** Dùng **RLS** của Postgres (`SET LOCAL app.branch_id` + `iterative_scan`). Đã vượt qua cả **8 bài test rò rỉ** trong `results/leak-20261207-174402.json` (`pass: true`). 
+3. **Dữ liệu nhạy cảm & quyền xoá:**
+   - **Pháp lý:** Theo **NĐ 356/2025** (Điều 4 khoản 1 điểm k, khoản 2), lịch sử giao dịch là **dữ liệu nhạy cảm** cần phân quyền chặt. Theo **Luật 91/2025/QH15** (Điều 4 khoản 1 điểm d; Điều 14 khoản 1, 3, 5) và **NĐ 356** (Điều 5 khoản 4), phải phản hồi yêu cầu xoá trong 02 ngày làm việc và hoàn tất trong **20 ngày** bằng biện pháp an toàn.
+   - **Thực thi:** Hệ thống xoá theo `customer_id` qua bảng lineage với **`erasure_lag_p99_s = 0,182 s`** (`ghost_hits = 0`) — nút thắt nằm ở **quy trình duyệt**, không phải kỹ thuật. Khi `DELETE`, Postgres ẩn ngay dòng bị xoá khỏi truy vấn, nhưng dữ liệu chỉ mất khỏi đĩa sau **`VACUUM`**; cần kết hợp **mã hoá đĩa + huỷ khoá bản sao lưu** để chặn khôi phục trái phép (Luật 91 Điều 14 khoản 3).
+   - **Ngoại lệ giữ hồ sơ:** Nếu giữ lại để phòng, chống tội phạm/rửa tiền (**Luật 91 Điều 14 khoản 2 & Điều 19 khoản 1 điểm b**), phải thông báo khách hàng (Điều 14 khoản 5) và **tách vector khỏi bộ nhớ online** sang kho lưu trữ cách ly hoặc khử nhận dạng (Điều 2 khoản 1).
+4. **Vận hành theo TT 09/2020/TT-NHNN**
+   - **Cấp độ & mã hoá:** Hệ thống phê duyệt thẻ chạy 24/7 nên tối thiểu ở **cấp độ 3** (Điều 5 khoản 4 điểm c), hoặc **cấp độ 4** nếu từ 10 triệu khách hàng (khoản 5 điểm b). Vector xếp vào **thông tin cá nhân và bí mật** (Điều 4 khoản 3–4), bắt buộc **mã hoá khi lưu/truyền** và có chống thất thoát DLP (Điều 8 khoản 3–4).
+   - **Vận hành & phân quyền:** Sao lưu tự động mỗi 24h, cất ngoài site và diễn tập hàng năm (Điều 22; dự phòng thay thế trong 4h theo Điều 49–52); lưu log tập trung **3 tháng online + 1 năm sao lưu** và cấm admin tự sửa log (Điều 26); tách tài khoản app (`analyst`) khỏi tài khoản ETL và gắn trách nhiệm cá nhân (Điều 28, 30).
+   - **So với Qdrant:** Dùng thêm Qdrant sẽ phải làm lại toàn bộ hồ sơ tuân thủ trên cho một hệ thống mới và tự xây proxy ép filter `branch_id`; chọn **pgvector** tận dụng luôn hạ tầng Postgres sẵn có.
+5. **Rollback:** Theo **TT 09 Điều 41**, có thể đổi nhanh tham số `ef_search` ở tầng ứng dụng trong **vài giây**, hoặc giữ song song index cũ để hoán đổi lại trong **< 1 phút** mà không gián đoạn giao dịch.
+6. **Giới hạn bằng chứng:** (i) PaySim là dữ liệu mô phỏng; (ii) Cohere 100K chỉ là proxy độ khó; (iii) đo **closed-loop** thường đánh giá thấp đuôi trễ `p99` so với tải thực tế; (iv) 100K vector (~191 MB) nằm gọn trong RAM, nhẹ hơn nhiều so với quy mô thật.
 
 ## Ghi chú dùng AI
 
-Công cụ đã dùng, dùng vào việc gì, phần nào bạn tự kiểm lại bằng số đo: _(điền)_
+Công cụ đã dùng, dùng vào việc gì, phần nào bạn tự kiểm lại bằng số đo: Công cụ đã dùng: **Antigravity (Gemini)** hỗ trợ thiết lập môi trường Python 3.12, chẩn đoán lỗi kết nối `localhost` IPv6 trên Windows (`PGHOSTADDR=127.0.0.1`), giải thích lỗi `faiss-ivfpq` trên Windows, hướng dẫn quy trình các mốc CP1–CP5 và kiểm tra đối chiếu cấu trúc báo cáo. Toàn bộ lệnh đo (`fraud`, `ramp`, `sweep`, `plot`, `branch`, `leak`, `churn`, `race`), các con số trong `results/` và nội dung phân tích/quyết định trong `REPORT.md` đều do tôi tự chạy, tự đối chiếu từng dòng CSV/JSON và tự kiểm tra lại. AI cũng giúp rà soát lỗi trong báo cáo với tổng hợp thông tin để dối chiếu
