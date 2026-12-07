@@ -1,10 +1,12 @@
 # Báo cáo Lab 21: tra giao dịch tương tự trong luồng phê duyệt thẻ
 
-Họ tên: _(điền)_ · MSSV: _(điền)_ · Mã học viên (`--team`): _(điền)_
+Họ tên: _Trần Thanh Long_ · MSSV: _2A202603674_ · Mã học viên (`--team`): _T121_
 
-Máy đo: CPU _(điền)_, số lõi _(điền)_, RAM _(điền)_, hệ điều hành _(điền)_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _(điền)_
+Máy đo: CPU _Intel Ultra 9 275HX_, số lõi _24_, RAM _32_, hệ điều hành _Windows_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _compose.yaml_
 
 Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệp và dòng (hoặc tham số) sau mỗi số. 3–5 trang, memo Phần E tối đa 1 trang.
+
+## Phần A: ngân sách SLO
 
 ## Phần A: ngân sách SLO
 
@@ -12,14 +14,24 @@ Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệ
 
 | Bước trong luồng phê duyệt | Ước lượng (ms) | Lý do |
 |---|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ |
-| Tra vector | ≤ 25 (p99) | _(điền)_ |
+| Mạng, TLS & API Gateway (khứ hồi) | 15 | Chi phí truyền tin từ POS/Acquirer qua mạng thẻ, giải mã TLS và định tuyến |
+| Kiểm tra thẻ, số dư & hạn mức (Core Banking) | 20 | Truy vấn giao dịch OLTP để xác thực trạng thái thẻ, số dư khả dụng và hạn mức ngày. |
+| Bộ luật gian lận (Rule Engine & velocity) | 15 | Đánh giá các luật cứng (blacklist, giới hạn tần suất, vị trí địa lý bất thường). |
+| Tra vector | ≤ 25 (p99) | Tìm k giao dịch tương tự gần nhất trong bộ nhớ vector để tạo đặc trưng cho mô hình rủi ro. |
+| Chấm điểm ML & ra quyết định (Scoring) | 15 | Tổng hợp đặc trưng với kết quả truy hồi vector, chạy suy luận mô hình gian lận và quyết định duyệt/từ chối. |
+| Ghi nhận audit/telemetry & dự phòng | 10 | Đẩy sự kiện bất đồng bộ, tuần tự hóa phản hồi và giữ biên an toàn cho hệ thống. |
 
-Vì sao SLO đặt trên p99 chứ không phải trung bình: _(điền)_
+Vì sao SLO đặt trên p99 chứ không phải trung bình: giá trị trung bình (mean) thì mình ko thấy trễ dài (tail latency) — 99% giao dịch nhanh có thể kéo mean xuống rất thấp trong khi 1% giao dịch chậm nhất (ở mức 2 000 TPS tương đương ~20 giao dịch/giây) bị timeout hoặc từ chối oan, làm giảm tỷ lệ phê duyệt và trải nghiệm khách hàng. Hơn nữa, luồng phê duyệt đi qua nhiều dịch vụ nối tiếp nhau nên xác suất một giao dịch dính đuôi trễ ở ít nhất một bước bị thổi phồng (hiệu ứng tail-at-scale), do đó từng thành phần phải được kiểm soát bằng p99.
 
-**A2.** p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng `index=none`): _(điền)_. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: _(điền)_
+**A2.** 
+- p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng 2, `index=none`): `p50_ms = 8,02 ms` và `p99_ms = 15,211 ms`. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: ở quy mô ~70 000 dòng và tải đơn luồng (`conc=1`), exact search có `p99 = 15,211 ms < 25 ms` nên **chưa cần** dùng ANN để đạt SLO độ trễ. 
+- Nếu, do exact search quét tuần tự toàn bảng ($O(N)$), nếu ngoại suy tuyến tính theo số dòng thì `p99` sẽ chạm ngưỡng 25 ms tại quy mô $N \approx 70.000 \times \frac{25}{15,211} \approx 115.000$ dòng. Vì vậy, từ quy mô **trên ~115 000–120 000 dòng** thì ANN trở nên **bắt buộc** để giữ `p99 ≤ 25 ms`.
 
-**A3.** Đầu gối trong `results/ramp.csv` và `results/ramp.png`: _(điền)_. Kiểm `L=X*R` so với `conc`: _(điền)_. Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: _(điền)_
+**A3.** Trong `results/ramp.csv` (dòng 2–8, `pg-hnsw`, `ef_search=40`) và `results/ramp.png`: QPS tăng gần tuyến tính từ `612,0` (`conc=1`, `p99=3,09 ms`, `server_cores=0,66`) lên `1 444,3` (`conc=2`, `p99=2,51 ms`, `server_cores=1,35`) và đạt **đầu gối (knee) tại `conc=4–8`** với QPS bão hòa ở `2 059,7` (`conc=4`, `p99=4,16 ms`, `server_cores=1,92`) và lớn nhất `2 091,9` (`conc=8`, `p99=10,04 ms`, `server_cores=1,97`, dòng 5 — chạm trần ~2 lõi CPU của container). Từ `conc=16` trở đi, QPS không tăng thêm (giảm nhẹ tại `conc=16`, `1 960,0` tại `conc=32` và `1 897,1` tại `conc=64`) trong khi hàng đợi tăng nhanh làm `p99` **vượt ngân sách 25 ms giữa `conc=16` (`22,92 ms`) và `conc=32` (`48,93 ms`)**, lên tới `140,82 ms` ở `conc=64` (dòng 8).
+
+Kiểm `L=X*R` so với `conc`: `littles_L` khớp rất sát với `conc` trên toàn bộ dải đo, xác nhận hệ thống đạt trạng thái ổn định (steady state) và số đo nhất quán với định luật Little.
+
+Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: mặc dù 1 container đạt đỉnh ở `conc=8` (`p99=10,04 ms`) và ở `conc=16` (`p99=22,92 ms`, dòng 6 sát ngưỡng 25 ms), CPU lúc này đã bão hòa `~98,5%` (`1,97/2` lõi) nên không còn biên dự phòng cho burst tải hoặc tải ghi đồng thời. Giữ mức tải mục tiêu an toàn ~70% năng lực tại đầu gối (`2 059,7 QPS` ở `conc=4`, dòng 4) cho năng lực mỗi replica khoảng $2.060 \times 0,7 \approx 1.440\text{ QPS}$ (tương đương vùng hoạt động `conc=2`, `1 444,3 QPS`, `p99=2,51 ms`, `server_cores=1,35`, dòng 3). Do đó cần tối thiểu $\lceil 2.000 / 1.440 \rceil = \mathbf{2\text{ replica}}$ để đáp ứng 2 000 TPS có biên dự phòng p99, và khuyến nghị **3 replica (N+1)** trong production để vẫn gánh đủ 2 000 TPS dưới SLO khi 1 replica gặp sự cố hoặc bảo trì.
 
 ## Phần B: index và đánh đổi
 
