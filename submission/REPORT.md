@@ -8,8 +8,6 @@ Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệ
 
 ## Phần A: ngân sách SLO
 
-## Phần A: ngân sách SLO
-
 **A1.** Bảng chia ngân sách 100 ms:
 
 | Bước trong luồng phê duyệt | Ước lượng (ms) | Lý do |
@@ -27,11 +25,11 @@ Vì sao SLO đặt trên p99 chứ không phải trung bình: giá trị trung b
 - p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng 2, `index=none`): `p50_ms = 8,02 ms` và `p99_ms = 15,211 ms`. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: ở quy mô ~70 000 dòng và tải đơn luồng (`conc=1`), exact search có `p99 = 15,211 ms < 25 ms` nên **chưa cần** dùng ANN để đạt SLO độ trễ. 
 - Nếu, do exact search quét tuần tự toàn bảng ($O(N)$), nếu ngoại suy tuyến tính theo số dòng thì `p99` sẽ chạm ngưỡng 25 ms tại quy mô $N \approx 70.000 \times \frac{25}{15,211} \approx 115.000$ dòng. Vì vậy, từ quy mô **trên ~115 000–120 000 dòng** thì ANN trở nên **bắt buộc** để giữ `p99 ≤ 25 ms`.
 
-**A3.** Trong `results/ramp.csv` (dòng 2–8, `pg-hnsw`, `ef_search=40`) và `results/ramp.png`: QPS tăng gần tuyến tính từ `612,0` (`conc=1`, `p99=3,09 ms`, `server_cores=0,66`) lên `1 444,3` (`conc=2`, `p99=2,51 ms`, `server_cores=1,35`) và đạt **đầu gối (knee) tại `conc=4–8`** với QPS bão hòa ở `2 059,7` (`conc=4`, `p99=4,16 ms`, `server_cores=1,92`) và lớn nhất `2 091,9` (`conc=8`, `p99=10,04 ms`, `server_cores=1,97`, dòng 5 — chạm trần ~2 lõi CPU của container). Từ `conc=16` trở đi, QPS không tăng thêm (giảm nhẹ tại `conc=16`, `1 960,0` tại `conc=32` và `1 897,1` tại `conc=64`) trong khi hàng đợi tăng nhanh làm `p99` **vượt ngân sách 25 ms giữa `conc=16` (`22,92 ms`) và `conc=32` (`48,93 ms`)**, lên tới `140,82 ms` ở `conc=64` (dòng 8).
+**A3.** Trong `results/ramp.csv` (dòng 2–8, `pg-hnsw`, `ef_search=40`) và `results/ramp.png`: QPS tăng gần tuyến tính từ `612,0` (`conc=1`, `p99=3,09 ms`, `server_cores=0,66`) lên `1 444,3` (`conc=2`, `p99=2,51 ms`, `server_cores=1,35`) và đạt **đầu gối (knee) tại `conc=4–8`** với QPS bão hòa ở `2 059,7` (`conc=4`, `p99=4,16 ms`, `server_cores=1,92`) và lớn nhất `2 091,9` (`conc=8`, `p99=10,04 ms`, `server_cores=1,97`, chạm trần ~2 lõi CPU của container). Từ `conc=16` trở đi, QPS không tăng thêm (giảm nhẹ tại `conc=16`, `1 960,0` tại `conc=32` và `1 897,1` tại `conc=64`) trong khi hàng đợi tăng nhanh làm `p99` **vượt ngân sách 25 ms giữa `conc=16` (`22,92 ms`) và `conc=32` (`48,93 ms`)**, lên tới `140,82 ms` ở `conc=64` (dòng 8).
 
 Kiểm `L=X*R` so với `conc`: `littles_L` khớp rất sát với `conc` trên toàn bộ dải đo, xác nhận hệ thống đạt trạng thái ổn định (steady state) và số đo nhất quán với định luật Little.
 
-Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: mặc dù 1 container đạt đỉnh ở `conc=8` (`p99=10,04 ms`) và ở `conc=16` (`p99=22,92 ms`, dòng 6 sát ngưỡng 25 ms), CPU lúc này đã bão hòa `~98,5%` (`1,97/2` lõi) nên không còn biên dự phòng cho burst tải hoặc tải ghi đồng thời. Giữ mức tải mục tiêu an toàn ~70% năng lực tại đầu gối (`2 059,7 QPS` ở `conc=4`, dòng 4) cho năng lực mỗi replica khoảng $2.060 \times 0,7 \approx 1.440\text{ QPS}$ (tương đương vùng hoạt động `conc=2`, `1 444,3 QPS`, `p99=2,51 ms`, `server_cores=1,35`, dòng 3). Do đó cần tối thiểu $\lceil 2.000 / 1.440 \rceil = \mathbf{2\text{ replica}}$ để đáp ứng 2 000 TPS có biên dự phòng p99, và khuyến nghị **3 replica (N+1)** trong production để vẫn gánh đủ 2 000 TPS dưới SLO khi 1 replica gặp sự cố hoặc bảo trì.
+Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: mặc dù 1 container đạt đỉnh ở `conc=8` (`p99=10,04 ms`) và ở `conc=16` (`p99=22,92 ms` sát ngưỡng 25 ms), CPU lúc này đã bão hòa `~98,5%` (`1,97/2` lõi) nên không còn biên dự phòng cho burst tải hoặc tải ghi đồng thời. Giữ mức tải mục tiêu an toàn ~70% năng lực tại đầu gối (`2 059,7 QPS` ở `conc=4`, dòng 4) cho năng lực mỗi replica khoảng $2.060 \times 0,7 \approx 1.440\text{ QPS}$ (tương đương vùng hoạt động `conc=2`, `1 444,3 QPS`, `p99=2,51 ms`, `server_cores=1,35`). Do đó cần tối thiểu $\lceil 2.000 / 1.440 \rceil = \mathbf{2\text{ replica}}$ để đáp ứng 2 000 TPS có biên dự phòng p99, và khuyến nghị **3 replica (N+1)** trong production để vẫn gánh đủ 2 000 TPS dưới SLO khi 1 replica gặp sự cố hoặc bảo trì.
 
 ## Phần B: index và đánh đổi
 
